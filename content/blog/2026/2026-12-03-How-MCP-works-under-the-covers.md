@@ -1,13 +1,13 @@
 ---
-id: 20261207
-draft: true
+id: 20261203
+draft: false
 title: How MCP Works Under The Covers
-date: 2026-12-07T01:00:00+00:00
+date: 2026-12-03T01:00:00+00:00
 author: Sorskoot
 layout: post
 share: true
 comments: true
-guid: https://www.timmykokke.com/?p=20261207
+guid: https://www.timmykokke.com/?p=20261203
 permalink: /2026/12/HowMCPWorksUnderTheCovers/
 categories:
   - AI
@@ -23,7 +23,7 @@ Hello Coders! 👾
 
 At work I'm currently implementing MCP, the Model Context Protocol. I've used MCP servers for a while as a developer, so I thought I knew it pretty well. It turned out I only knew my own side of it.
 
-What actually happens inside the AI client? How does it find the tools, and how does the model decide to call one? And then there was OAuth. I didn't know MCP needs OAuth 2.1 specifically, and what that means for my server.
+What actually happens inside the AI client? How does it find the tools, and how does the model decide to call one? And then there was OAuth. I didn't know MCP needs OAuth 2.1 specifically, or what that means for my server.
 
 So in this post I want to look under the covers. Everything here is based on the [2026-07-28 version of the MCP specification](https://modelcontextprotocol.io/specification/2026-07-28). That version changed quite a lot, so older tutorials might show you things that are gone now.
 
@@ -156,7 +156,7 @@ Once connected, the client calls `tools/list`. The server returns every tool wit
 
 The result also has `ttlMs` and `cacheScope`, so the client knows how long it can cache the list. The list can depend on the token. A user with fewer permissions can see fewer tools.
 
-When the tools change, the server can send `notifications/tools/list_changed`. The client must ask for this first with a `subscriptions/listen` request. Then it calls `tools/list` again.
+When the tools change, the server can send `notifications/tools/list_changed`. The client has to subscribe first with a `subscriptions/listen` request. Then it calls `tools/list` again.
 
 Tools aren't the only thing a server can offer. **Resources** are data the host can read, like files or records. **Prompts** are templates the user can pick. Tools get the most attention, because they are what the model uses.
 
@@ -238,7 +238,7 @@ It helps to picture what the model actually receives on every turn:
 - The conversation so far
 - All earlier tool calls and their results
 
-Here is a shortened example of the high score question from above. The exact format differs per host and model, but the parts are always the same:
+Here is a shortened example of the high score question from above. The exact format differs per host and model, but the parts are the same:
 
 ```text
 ┌─ SYSTEM PROMPT ─────────────────────────────────────────────┐
@@ -295,7 +295,7 @@ A few things stand out when you look at it like this.
 
 ### The model never talks to the server
 
-The host calls `tools/list` and turns each MCP tool into an entry in the tool list for the model. When the model returns a tool call, the host sends the `tools/call` request and puts the answer back into the conversation as a tool result. Notice that the tool result is sent with the `user` role. For the model, it's just more input.
+The host calls `tools/list` and turns each MCP tool into an entry in the tool list for the model. When the model returns a tool call, the host sends the `tools/call` request and puts the answer back into the conversation as a tool result. In this example, the tool result is sent back as a `user` message. For the model, it's just more input.
 
 It works the other way around too. The MCP server knows nothing about the conversation. It never sees the user's question, the system prompt, or the other tools. It only gets the tool name and the arguments the model came up with. So if your tool needs some information, it has to be an argument in the schema.
 
@@ -323,7 +323,7 @@ For anyone building an MCP server, the lesson is simple: fewer tools with clear 
 
 Tool results go straight into the model's context. So any text a tool returns can try to give the model instructions. This is prompt injection, and an MCP server that reads emails, web pages, or tickets is a perfect way in.
 
-The spec says there should always be a human who can deny a tool call. That's why hosts ask for permission before running a tool. Clients also must treat tool annotations, like "read-only", as untrusted unless they trust the server.
+The spec says there should always be a human who can deny a tool call. That's why hosts ask for permission before running a tool. Clients must also treat tool annotations, like "read-only", as untrusted unless they trust the server.
 
 When I build an MCP server, this means:
 

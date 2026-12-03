@@ -92,7 +92,7 @@
 {{ if .Store.Get "hasMermaid" }}
   <script src="{{ .Site.BaseURL }}js/mermaid.min.js"></script>
   <script>
-    mermaid.initialize({ startOnLoad: true, theme: 'base', themeVariables: { fontSize: '20px' } });
+    mermaid.initialize({ startOnLoad: true, theme: 'base', themeVariables: { fontSize: '20px' }, flowchart: { wrappingWidth: 300 } });
   </script>
 {{ end }}
 

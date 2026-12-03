@@ -1406,6 +1406,9 @@ footer.entry-meta .meta-in {
   padding: 8px 32px 8px 32px;
   border-radius: 5px;
 }
+.mermaid .cluster-label .nodeLabel > p {
+  padding: 0;
+}
 
 .embed-facade {
   position: relative;

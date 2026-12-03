@@ -54,7 +54,7 @@ images:
 
 From `.github/copilot-instructions.md` (gitignored, local only). Follow these when writing or reviewing posts:
 
-- Always start with `Hello Coders! 👾` and end with `Happy Coding! 🚀`.
+- Always start with `Hello Coders! 👾` and end with `Happy Coding! 🚀`. The only thing that may come after the sign-off is the title image as an `img-link`; that's intended placement, not an issue.
 - Informal, helpful, light tone. First person, present tense where appropriate. Simple, direct language for a technical audience.
 - Should sound like someone proficient in English but not a native speaker; contractions are fine. No jokes unless asked.
 - Only refine paragraphs or write outlines when explicitly asked.

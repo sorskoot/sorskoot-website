@@ -1442,6 +1442,11 @@ footer.entry-meta .meta-in {
     padding:8px 32px 8px 32px;
     border-radius: 5px;
   }
+
+  // Subgraph titles have a fixed max width (200px), so extra padding makes them wrap
+  & .cluster-label .nodeLabel > p {
+    padding: 0;
+  }
 }
 
 // Click-to-load embeds (no third-party requests until clicked)
