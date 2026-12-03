@@ -59,7 +59,7 @@ With **stdio**, the host starts the server as a child process. They send JSON-RP
 
 With **Streamable HTTP**, the server has one endpoint, for example `https://example.com/mcp`. The client sends every message as an HTTP POST. The server answers with plain JSON or with a stream of server-sent events.
 
-Most of the interesting stuff, like OAuth, only applies to HTTP. For stdio the spec says to take credentials from the environment instead.
+Most of the interesting stuff, like OAuth, only applies to HTTP.
 
 ## A stateless protocol
 
@@ -93,7 +93,7 @@ A few things depended on that session, so they changed too:
 
 ### Discovery and headers
 
-A client can still ask a server what it supports with `server/discover`. On HTTP this is optional. On stdio the spec recommends it as a first probe, so the client knows if it talks to a new server or an old one.
+Every server must implement `server/discover`. It tells the client which protocol versions, capabilities, and identity the server has.
 
 On HTTP, a few values from the body are also copied into headers. That way a load balancer or gateway can route a request without parsing the JSON:
 
@@ -105,7 +105,7 @@ If a header and the body don't match, the server must reject the request with a 
 
 ## Getting in with OAuth 2.1
 
-I knew MCP servers on HTTP use OAuth. What I didn't know is that MCP asks for OAuth 2.1 specifically. The authorization server must implement it, and the MCP server and client play the OAuth 2.1 roles. OAuth 2.1 is still a draft, but it bundles years of security best practices. For example, PKCE is required for the authorization code flow, and the old implicit flow is gone.
+I knew MCP servers on HTTP use OAuth. What I didn't know is that MCP asks for OAuth 2.1 specifically. The authorization server must implement it, and the MCP server and client play the OAuth 2.1 roles. OAuth 2.1 is still a draft, but it bundles years of security best practices. For example, the authorization code flow uses PKCE.
 
 The tricky part is that the client has never seen your server before. So it has to discover everything by itself:
 
