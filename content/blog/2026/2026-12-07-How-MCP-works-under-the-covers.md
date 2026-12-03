@@ -1,8 +1,29 @@
+---
+id: 20261207
+draft: true
+title: How MCP Works Under The Covers
+date: 2026-12-07T01:00:00+00:00
+author: Sorskoot
+layout: post
+share: true
+comments: true
+guid: https://www.timmykokke.com/?p=20261207
+permalink: /2026/12/HowMCPWorksUnderTheCovers/
+categories:
+  - AI
+tags:
+  - AI
+  - MCP
+  - OAuth
+images:
+  - /images/2026/12/MCPUnderTheCovers.jpg
+---
+
 Hello Coders! 👾
 
 At work I'm currently implementing MCP, the Model Context Protocol. I've used MCP servers for a while as a developer, so I thought I knew it pretty well. It turned out I only knew my own side of it.
 
-What actually happens inside the AI client? How does it find the tools, and how does the model decide to call one? And then there was OAuth 2.1. There were a couple of requirements I didn't know about until I ran into them.
+What actually happens inside the AI client? How does it find the tools, and how does the model decide to call one? And then there was OAuth. I didn't know MCP needs OAuth 2.1 specifically, and what that means for my server.
 
 So in this post I want to look under the covers. Everything here is based on the [2026-07-28 version of the MCP specification](https://modelcontextprotocol.io/specification/2026-07-28). That version changed quite a lot, so older tutorials might show you things that are gone now.
 
@@ -40,11 +61,37 @@ With **Streamable HTTP**, the server has one endpoint, for example `https://exam
 
 Most of the interesting stuff, like OAuth, only applies to HTTP. For stdio the spec says to take credentials from the environment instead.
 
-## No more handshake
+## A stateless protocol
 
-This is the biggest change in the 2026-07-28 spec. Older versions started with an `initialize` request. The client and server exchanged versions and capabilities, and on HTTP the server gave back a session ID.
+This is the biggest change in the 2026-07-28 spec. MCP is now stateless. Every request stands on its own, and the server doesn't need to remember anything about the client between requests.
 
-That handshake is gone, and so is the `Mcp-Session-Id` header. Every request now carries the protocol version and the client capabilities in its `_meta` field. The server doesn't need to remember anything between requests.
+Older versions started with an `initialize` request. The client and server exchanged versions and capabilities, and on HTTP the server gave back a session ID. Every next request had to carry that `Mcp-Session-Id` header. That handshake is gone, and so is the session ID.
+
+Instead, every request now carries the protocol version and the client capabilities in its `_meta` field. So any server instance can handle any request.
+
+### Why this matters
+
+With sessions, a remote MCP server was hard to scale. The session lived in the memory of one server instance. So you needed sticky sessions on the load balancer, or a shared store for the session state. Serverless hosting was also tricky, because a function can disappear between two requests.
+
+Now you can put a few instances behind a load balancer and it just works:
+
+```mermaid
+flowchart LR
+    C[MCP client] --> LB[Load balancer]
+    LB --> I1[Server instance 1]
+    LB --> I2[Server instance 2]
+    LB --> I3[Server instance 3]
+```
+
+### What else went away
+
+A few things depended on that session, so they changed too:
+
+- **The GET stream is gone.** Before, a client could keep a stream open to get messages from the server. For updates, like a changed tool list, the client now opens a `subscriptions/listen` request.
+- **The server can't send its own requests anymore.** Before, a server could ask the client for input in the middle of a tool call. Now the server returns a result with `resultType: "input_required"`. The client gets the input from the user and sends the call again, with the answers.
+- **State is up to you.** If a tool needs to remember something, like an open document or a game, it returns a handle. The model passes that handle back as an argument in the next call.
+
+### Discovery and headers
 
 A client can still ask a server what it supports with `server/discover`. On HTTP this is optional. On stdio the spec recommends it as a first probe, so the client knows if it talks to a new server or an old one.
 
@@ -56,11 +103,11 @@ On HTTP, a few values from the body are also copied into headers. That way a loa
 
 If a header and the body don't match, the server must reject the request with a 400. A nice side effect is that the traffic is much easier to read in the network logs.
 
-## Getting in with OAuth
+## Getting in with OAuth 2.1
 
-This was the part I knew the least about. I expected "just add a bearer token". In practice the client has to discover almost everything by itself, because it has never seen your server before.
+I knew MCP servers on HTTP use OAuth. What I didn't know is that MCP asks for OAuth 2.1 specifically. The authorization server must implement it, and the MCP server and client play the OAuth 2.1 roles. OAuth 2.1 is still a draft, but it bundles years of security best practices. For example, PKCE is required for the authorization code flow, and the old implicit flow is gone.
 
-Here is the flow when a client talks to a protected server for the first time:
+The tricky part is that the client has never seen your server before. So it has to discover everything by itself:
 
 ```mermaid
 sequenceDiagram
@@ -68,53 +115,24 @@ sequenceDiagram
     participant S as MCP server
     participant A as Authorization server
     C->>S: POST /mcp (no token)
-    S-->>C: 401 + WWW-Authenticate (resource_metadata, scope)
+    S-->>C: 401 + where to find the metadata
     C->>S: GET protected resource metadata
-    S-->>C: authorization_servers, scopes_supported
-    C->>A: GET authorization server metadata
-    A-->>C: endpoints, supported features
-    Note over C,A: Get a client ID (pre-registered, CIMD or DCR)
-    C->>A: Authorization request (PKCE, resource, scope)
-    A-->>C: Code + iss (via the browser redirect)
-    C->>C: Check iss and state
-    C->>A: Token request (code, code_verifier, resource)
-    A-->>C: Access token (+ refresh token)
+    S-->>C: Which authorization server to use
+    C->>A: Log in the user (PKCE, resource)
+    A-->>C: Access token
     C->>S: POST /mcp + Authorization: Bearer token
 ```
 
-### Finding the authorization server
+The MCP server only checks tokens. It doesn't hand them out. For that it points the client to an authorization server, with [Protected Resource Metadata (RFC 9728)](https://datatracker.ietf.org/doc/html/rfc9728).
 
-The MCP server is an OAuth resource server. It doesn't hand out tokens itself. It has to publish [Protected Resource Metadata (RFC 9728)](https://datatracker.ietf.org/doc/html/rfc9728) that tells the client which authorization server to use.
+For the MCP server I'm building, these were the important requirements:
 
-The client finds that metadata in one of two ways. Either the 401 response has a `WWW-Authenticate` header with a `resource_metadata` URL, or the client tries the well-known path `/.well-known/oauth-protected-resource`. Clients must support both.
+- Publish the protected resource metadata, and point to it in the `WWW-Authenticate` header of a 401.
+- Check that each token was issued for *this* server. The client sends the server's URL in the `resource` parameter, so the token has the right audience.
+- Never forward the token to another API. If the server calls other APIs, it needs its own tokens.
+- Return a 403 with `insufficient_scope` when a token is missing a scope, so the client can ask for more.
 
-Then the client fetches the metadata of the authorization server itself. It uses [RFC 8414](https://datatracker.ietf.org/doc/html/rfc8414) or OpenID Connect discovery, and must support both. The `issuer` in that document must match exactly, or the client has to throw it away.
-
-### Getting a client ID
-
-A client needs a client ID before it can ask for a token. The spec lists the options in this order:
-
-1. Use pre-registered client details, when the client has them for this server.
-2. Use a **Client ID Metadata Document** (CIMD). The client ID is an HTTPS URL that points to a JSON file describing the client.
-3. Use **Dynamic Client Registration** (DCR), if the authorization server supports it.
-4. Ask the user to enter the client details.
-
-CIMD was new to me. It solves a real problem: a client that connects to thousands of servers can't pre-register with all of them. DCR solved that too, but it's deprecated now. It still works for at least 12 months, so check what your authorization server supports.
-
-### The parts I didn't know
-
-These are the requirements that surprised me:
-
-- **PKCE.** OAuth 2.1 makes PKCE part of every authorization code flow.
-- **The `resource` parameter.** The client must send the URL of the MCP server in both the authorization request and the token request ([RFC 8707](https://datatracker.ietf.org/doc/html/rfc8707)). It must do this even when the authorization server ignores it.
-- **Audience validation.** The server must check that a token was issued for *this* server. A token for another API must get a 401.
-- **No token passthrough.** The server may not forward the token it received to another API. If it calls other APIs, it needs its own tokens for those.
-- **Issuer check.** The client must compare the `iss` value in the redirect with the issuer it expected ([RFC 9207](https://datatracker.ietf.org/doc/html/rfc9207)). This is a simple string compare, with no normalizing of slashes or case.
-- **Step-up for scopes.** When a token is missing a scope, the server returns a 403 with `error="insufficient_scope"`. The client then asks the user for a token with the extra scopes.
-
-The token always goes in the `Authorization: Bearer` header, on every request. Never in the query string.
-
-The audience check is the one I would have missed. Without it, any valid token from the same identity provider could work on my server.
+The client side has more work, like getting a client ID and checking the issuer. The [authorization part of the spec](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) has all the details.
 
 ## How the client knows the tools
 
@@ -222,7 +240,7 @@ It helps to picture what the model actually receives on every turn:
 
 All of it costs tokens, every turn. Connect five servers with twenty tools each, and a big part of the context window is gone before the user types anything.
 
-Some hosts solve this by loading tool definitions only when they are needed, with a tool search. As a server developer, the lesson for me is simple: fewer tools with clear descriptions work better than many small ones. Keep tool results short too, because they stay in the conversation.
+Some hosts solve this by loading tool definitions only when they are needed, with a tool search. For anyone building an MCP server, the lesson is simple: fewer tools with clear descriptions work better than many small ones. Keep tool results short too, because they stay in the conversation.
 
 ## Security
 
@@ -230,7 +248,7 @@ Tool results go straight into the model's context. So any text a tool returns ca
 
 The spec says there should always be a human who can deny a tool call. That's why hosts ask for permission before running a tool. Clients also must treat tool annotations, like "read-only", as untrusted unless they trust the server.
 
-For me as a server developer, this means:
+When I build an MCP server, this means:
 
 - Give each tool the smallest set of permissions that works.
 - Check authorization in the server for every call, and don't count on the model to behave.
@@ -240,8 +258,10 @@ I wrote more about this in my post on [Trustworthy AI]({{< ref "blog/2026/2026-1
 
 ## What I took away
 
-Building the server side was the easy part. Knowing what the client does with my tools made me write better descriptions and smaller results. Knowing the OAuth flow saved me from a few security holes, like the missing audience check.
+Building the server side was the easy part. Knowing what the client does with my tools made me write better descriptions and smaller results. Knowing the OAuth 2.1 requirements early saved me from rework later.
 
-If you implement MCP yourself, read the [authorization part of the spec](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) before you start. And check which spec version your SDK and clients support, because the stateless change from July is quite big.
+If you implement MCP yourself, read the authorization part of the spec before you start. And check which spec version your SDK and clients support, because the stateless change from July is quite big.
 
 Happy Coding! 🚀
+
+{{< img-link "/images/2026/12/MCPUnderTheCovers.jpg" "Robot reading about MCP under a blanket" >}}
