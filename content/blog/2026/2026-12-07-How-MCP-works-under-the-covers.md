@@ -238,9 +238,86 @@ It helps to picture what the model actually receives on every turn:
 - The conversation so far
 - All earlier tool calls and their results
 
-All of it costs tokens, every turn. Connect five servers with twenty tools each, and a big part of the context window is gone before the user types anything.
+Here is a shortened example of the high score question from above. The exact format differs per host and model, but the parts are always the same:
 
-Some hosts solve this by loading tool definitions only when they are needed, with a tool search. For anyone building an MCP server, the lesson is simple: fewer tools with clear descriptions work better than many small ones. Keep tool results short too, because they stay in the conversation.
+```text
+┌─ SYSTEM PROMPT ─────────────────────────────────────────────┐
+You are an AI assistant running in <host app>.
+- Rules for behavior, tone, safety...
+- Environment: OS, working directory, today's date...
+- Project instructions...
+
+# MCP server instructions
+## games
+Use get_high_scores for anything about scores or rankings.
+└─────────────────────────────────────────────────────────────┘
+
+┌─ TOOLS (built-in + one entry per MCP tool) ─────────────────┐
+[
+  { "name": "read_file", "description": "Reads a file...", "input_schema": {...} },
+  { "name": "run_command", "description": "Runs a command...", "input_schema": {...} },
+
+  // these come from the tools/list response of the MCP server
+  {
+    "name": "mcp__games__get_high_scores",
+    "description": "Returns the top scores for one of my games...",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "game":  { "type": "string" },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 50 }
+      },
+      "required": ["game"]
+    }
+  }
+  // ...often dozens more
+]
+└─────────────────────────────────────────────────────────────┘
+
+┌─ MESSAGES ──────────────────────────────────────────────────┐
+user:
+  What are the top 3 scores in Rainbow Reboot?
+
+assistant:
+  tool_use  mcp__games__get_high_scores
+            { "game": "rainbow-reboot", "limit": 3 }
+
+user:
+  tool_result
+  "1. Sorskoot 9120\n2. Pixel 8740\n3. Neo 8015"
+
+assistant:
+  The top 3 scores in Rainbow Reboot are...
+└─────────────────────────────────────────────────────────────┘
+```
+
+A few things stand out when you look at it like this.
+
+### The model never talks to the server
+
+The host calls `tools/list` and turns each MCP tool into an entry in the tool list for the model. When the model returns a tool call, the host sends the `tools/call` request and puts the answer back into the conversation as a tool result. Notice that the tool result is sent with the `user` role. For the model, it's just more input.
+
+It works the other way around too. The MCP server knows nothing about the conversation. It never sees the user's question, the system prompt, or the other tools. It only gets the tool name and the arguments the model came up with. So if your tool needs some information, it has to be an argument in the schema.
+
+### Tool names get a prefix
+
+Many hosts add the server name to the tool name, like `mcp__games__get_high_scores`. That way two servers can both have a tool called `search` without a clash.
+
+### Server instructions end up in the system prompt
+
+A server can give the host some instructions on how to use its tools. Hosts usually add those to the system prompt, next to their own instructions.
+
+### Tool definitions cost tokens on every turn
+
+Every name, description, and schema is sent on every turn, even when the tool isn't used. Connect five servers with twenty tools each, and a big part of the context window is gone before the user types anything.
+
+Some hosts solve this with deferred tools. Only the tool names are in the context, and the full definitions are loaded with a tool search when they're needed.
+
+### Tool results stay in the context
+
+A tool result isn't gone after the model reads it. It stays in the conversation for every next turn. A big JSON response keeps eating tokens until the conversation ends or gets summarized.
+
+For anyone building an MCP server, the lesson is simple: fewer tools with clear descriptions work better than many small ones. And keep tool results short.
 
 ## Security
 
