@@ -63,3 +63,17 @@ From `.github/copilot-instructions.md` (gitignored, local only). Follow these wh
 - Never use the em dash "—" in text.
 - Write "Wonderland Engine" without "the". Write "Wonderland Editor" without "the" (or "the editor") unless specifically about the editor.
 - When reviewing, check that a title image is set in `images:` and remind that it must be 1200x627 (LinkedIn).
+
+Readability rules, taken from ASD-STE100 (Simplified Technical English). Don't apply the rest of STE (contractions and -ing forms are fine):
+
+- Aim for sentences of 15-20 words. Split sentences over 25 words.
+- One topic per paragraph, at most about 5 sentences.
+- When a sentence names more than 3 items, use a bullet list.
+- Prefer plain, common words: "make sure" over "ensure", "need"/"must" over "require", "big"/"very" over "significant", "use" over "utilize".
+
+Keep AI-assisted text sounding like the author's own (compare the 2022 posts):
+
+- Avoid the "It's not X, it's Y" / "X, not Y" contrast pattern; at most once per post. Say what something is.
+- Don't over-hedge. State opinions directly ("I think…", "I do…") instead of repeating "I would…". At most one disclaimer, at the top, only when really needed.
+- Add concrete personal experience (what was tried, what broke, what was surprising) rather than general advice.
+- Short, dry asides are part of the voice (e.g. "Yeah, that's not a thing anymore"). These are not jokes; jokes stay off unless asked.
